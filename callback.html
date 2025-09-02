@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>VK ID — обмен кода на токены</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style> body { font-family: system-ui, sans-serif; padding: 24px; } pre{white-space: pre-wrap;} </style>
+</head>
+<body>
+  <h1>Завершаем вход…</h1>
+  <pre id="out">Ждём ответ VK ID…</pre>
+
+  <script>
+    // Настройки — те же, что на index.html
+    const APP_ID = 54098320;
+    const REDIRECT_URL = 'https://AlexM2000B.github.io/vkid-demo/callback.html'; // тот же URL
+
+    // Достаём code, device_id из строки запроса
+    const params = new URLSearchParams(location.search);
+    const code = params.get('code');
+    // device_id важен для VK ID; интеграторы отмечали, что его надо прокидывать в обмене
+    const device_id = params.get('device_id');
+
+    const out = document.getElementById('out');
+
+    if (!code) {
+      out.textContent = 'Нет параметра code в URL. Вернись на страницу входа.';
+    } else {
+      // Берём ранее сохранённый code_verifier
+      const code_verifier = localStorage.getItem('vkid_code_verifier');
+      if (!code_verifier) {
+        out.textContent = 'Не найден code_verifier (обнови страницу входа и попробуй ещё раз).';
+      } else {
+        // Готовим обмен кода на токены
+        // По практике обмен возможен POST-запросом на id.vk.com/oauth2/auth с grant_type=authorization_code,
+        // где передаются code, client_id (APP_ID), redirect_uri, code_verifier (PKCE), device_id.
+        // :contentReference[oaicite:8]{index=8}
+        const body = new URLSearchParams({
+          grant_type: 'authorization_code',
+          code,
+          client_id: String(APP_ID),
+          redirect_uri: REDIRECT_URL,
+          code_verifier,
+          // параметр device_id критичен для VK ID по сообщениям интеграторов
+          // (если его пропустить, возможны ошибки обмена)
+          // :contentReference[oaicite:9]{index=9}
+          device_id: device_id || ''
+        });
+
+        fetch('https://id.vk.com/oauth2/auth', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body
+        })
+        .then(async r => {
+          const text = await r.text();
+          let data;
+          try { data = JSON.parse(text); } catch { data = { raw: text }; }
+          out.textContent =
+            'Ответ VK ID:\n\n' +
+            JSON.stringify(data, null, 2) +
+            '\n\nПодсказка:\n- access_token — использовать для запросов к API от имени пользователя\n- refresh_token — для обновления access_token\n';
+        })
+        .catch(err => {
+          out.textContent = 'Ошибка обмена кода: ' + (err?.message || err);
+        });
+      }
+    }
+  </script>
+</body>
+</html>

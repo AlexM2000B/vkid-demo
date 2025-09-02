@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8" />
+  <title>VK ID — вход</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <!-- Подключаем VK ID Web SDK через CDN (без Node.js) -->
+  <script src="https://unpkg.com/@vkid/sdk@2.6.0/dist-sdk/umd/index.js"></script>
+  <style>
+    body { font-family: system-ui, sans-serif; padding: 24px; }
+    button { font-size: 16px; padding: 12px 16px; }
+    .log { margin-top: 16px; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <h1>Вход через VK ID</h1>
+
+  <p>Нажми кнопку, пройди авторизацию, после чего тебя перебросит на callback.html</p>
+
+  <button id="vk_auth_button">Войти через VK ID</button>
+  <div class="log" id="log"></div>
+
+  <script>
+    // ===== УКАЖИ СВОИ ДАННЫЕ =====
+    const APP_ID = 54098320;
+    const REDIRECT_URL = 'https://AlexM2000B.github.io/vkid-demo/callback.html'; // замени yourname
+    const SCOPE = 'phone email'; // под свои нужды
+    const STATE = 'state-' + Math.random().toString(36).slice(2);
+
+    // ===== Вспомогательные функции для PKCE (без внешних библиотек) =====
+    function base64UrlEncode(bytes) {
+      // Преобразуем ArrayBuffer -> base64url
+      let binary = '';
+      const bytesArr = new Uint8Array(bytes);
+      for (let i = 0; i < bytesArr.byteLength; i++) binary += String.fromCharCode(bytesArr[i]);
+      let b64 = btoa(binary);
+      return b64.replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+    }
+
+    async function sha256(input) {
+      const enc = new TextEncoder().encode(input);
+      const hashBuffer = await crypto.subtle.digest('SHA-256', enc);
+      return base64UrlEncode(hashBuffer);
+    }
+
+    function randomString(len = 64) {
+      const arr = new Uint8Array(len);
+      crypto.getRandomValues(arr);
+      // буквы/цифры для code_verifier
+      return Array.from(arr).map(b => 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~'[b % 66]).join('');
+    }
+
+    // Генерируем code_verifier / code_challenge (PKCE)
+    const codeVerifier = randomString(64);
+    // Сохраним verifier в localStorage: он понадобится на callback.html
+    localStorage.setItem('vkid_code_verifier', codeVerifier);
+
+    (async () => {
+      const codeChallenge = await sha256(codeVerifier);
+
+      // Инициализация VK ID SDK (OAuth 2.1). В README это показано: app, redirectUrl, state, codeVerifier/scope.
+      // Мы подстрахуемся: SDK иногда ожидает именно codeChallenge — поэтому передадим его явно.
+      // См. обсуждение интеграторов про необходимость корректного PKCE. :contentReference[oaicite:5]{index=5}
+      VKID.Config.init({
+        app: APP_ID,
+        redirectUrl: REDIRECT_URL,
+        state: STATE,
+        // В SDK есть поле codeVerifier; некоторые интеграторы сообщали, что надёжнее передать challenge.
+        // Если поле codeChallenge присутствует в текущей версии SDK, используем его:
+        // @ts-ignore - для старых бандлов просто не подхватится и не сломает
+        codeChallenge,
+        scope: SCOPE
+      });
+    })().catch(console.error);
+
+    // Кнопка "Войти": откроет VK ID и затем вернёт пользователя на REDIRECT_URL с параметрами ?code=...&device_id=...
+    document.getElementById('vk_auth_button').onclick = () => {
+      VKID.Auth.login().catch(err => {
+        document.getElementById('log').textContent = 'Ошибка запуска авторизации: ' + (err?.message || err);
+      });
+    };
+  </script>
+</body>
+</html>
